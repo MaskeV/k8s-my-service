@@ -3,19 +3,25 @@
 Count / summary cards for each Kubernetes page. They are built on the table services
 (`/api/k8s/table/*`), so a card and its table always agree.
 
-All are POST under `/api/k8s/count`, with the same body as the table APIs:
+All are GET under `/api/k8s/count`. Every call takes `hostName`, `st`, `et` (yyyyMMddHHmm).
+Detail pages add only what the page already has in its URL query params:
 
-    {
-      "hostName": "crc",                 // node name (same as host name for now)
-      "st": "202611241000", "et": "202611241045",
-      "namespaces": ["openshift-dns"],   // optional; required (one value) for /namespace, /workload, /pod
-      "pods": ["dns-default-abcde"],     // /pod only
-      "kind": "Deployment",              // /workload only
-      "name": "controller-manager"       // /workload only
-    }
+| Endpoint | Extra params |
+|---|---|
+| /cluster, /nodes, /namespaces, /workloads | none |
+| /node | `node` |
+| /namespace | `namespace` |
+| /workload | `namespace`, `type` (Deployment, DaemonSet, StatefulSet, ReplicaSet, Job, CronJob), `workload` |
+| /pod | `pod`, optional `namespace` |
+
+Example: `GET /api/k8s/count/workload?hostName=crc&namespace=openshift-dns&type=DaemonSet&workload=dns-default&st=202611241000&et=202611241045`
 
 Counts show current state: the latest value in the 5 minutes before `et` (TableHelper.LATEST_WINDOW).
 Only `restartsInWindow` on /pod uses the whole st-et range.
+
+Pod details: node-details and workload-details link to pod-details with only `pod` in the URL.
+Pod names are unique per namespace, so add `namespace` to those links in the frontend
+(`onPodClick`) and pass it here.
 
 ## Endpoints
 

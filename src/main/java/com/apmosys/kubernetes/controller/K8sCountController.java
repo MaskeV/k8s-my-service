@@ -2,16 +2,21 @@ package com.apmosys.kubernetes.controller;
 
 import com.apmosys.kubernetes.service.K8sCountService;
 import com.apmosys.kubernetes.util.ServiceResponse;
-import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.io.IOException;
-import java.util.List;
 
 /**
- * Count / summary cards of the Kubernetes pages. Same request body as /api/k8s/table.
+ * Count / summary cards of the Kubernetes pages.
+ *
+ * Every call takes hostName, st, et (yyyyMMddHHmm), like the other GET APIs.
+ * Detail pages add only what the page already has in its URL:
+ *   node details      -> node
+ *   namespace details -> namespace
+ *   workload details  -> namespace, type, workload
+ *   pod details       -> pod (+ namespace when known)
  */
 @RestController
 @CrossOrigin("*")
@@ -22,58 +27,76 @@ public class K8sCountController {
     private final K8sCountService countService;
 
     /** Cluster overview tiles. */
-    @PostMapping("/cluster")
-    public ResponseEntity<ServiceResponse> cluster(@RequestBody CountRequest r) throws IOException {
-        return ok(countService.getClusterCounts(r.getHostName(), r.getSt(), r.getEt()));
+    @GetMapping("/cluster")
+    public ResponseEntity<ServiceResponse> cluster(@RequestParam String hostName,
+                                                   @RequestParam String st,
+                                                   @RequestParam String et) throws IOException {
+        return ok(countService.getClusterCounts(hostName, st, et));
     }
 
     /** Nodes page cards, node health and node conditions. */
-    @PostMapping("/nodes")
-    public ResponseEntity<ServiceResponse> nodes(@RequestBody CountRequest r) throws IOException {
-        return ok(countService.getNodesCounts(r.getHostName(), r.getSt(), r.getEt()));
+    @GetMapping("/nodes")
+    public ResponseEntity<ServiceResponse> nodes(@RequestParam String hostName,
+                                                 @RequestParam String st,
+                                                 @RequestParam String et) throws IOException {
+        return ok(countService.getNodesCounts(hostName, st, et));
     }
 
-    /** Node details KPI cards (hostName = node name). */
-    @PostMapping("/node")
-    public ResponseEntity<ServiceResponse> node(@RequestBody CountRequest r) throws IOException {
-        return ok(countService.getNodeCounts(r.getHostName(), r.getSt(), r.getEt()));
+    /** Node details KPI cards. */
+    @GetMapping("/node")
+    public ResponseEntity<ServiceResponse> node(@RequestParam String hostName,
+                                                @RequestParam String node,
+                                                @RequestParam String st,
+                                                @RequestParam String et) throws IOException {
+        // Single-node cluster: the node is the host. With more nodes, hostName picks the cluster
+        // and node the node; TableHelper already filters on kubernetes.node.name.
+        return ok(countService.getNodeCounts(node, st, et));
     }
 
     /** Namespaces page stat tiles. */
-    @PostMapping("/namespaces")
-    public ResponseEntity<ServiceResponse> namespaces(@RequestBody CountRequest r) throws IOException {
-        return ok(countService.getNamespacesCounts(r.getHostName(), r.getSt(), r.getEt(), r.getNamespaces()));
+    @GetMapping("/namespaces")
+    public ResponseEntity<ServiceResponse> namespaces(@RequestParam String hostName,
+                                                      @RequestParam String st,
+                                                      @RequestParam String et) throws IOException {
+        return ok(countService.getNamespacesCounts(hostName, st, et));
     }
 
-    /** Namespace details stat cards (namespaces = [one namespace]). */
-    @PostMapping("/namespace")
-    public ResponseEntity<ServiceResponse> namespace(@RequestBody CountRequest r) throws IOException {
-        return ok(countService.getNamespaceCounts(r.getHostName(), r.getSt(), r.getEt(), r.getNamespaces()));
+    /** Namespace details stat cards. */
+    @GetMapping("/namespace")
+    public ResponseEntity<ServiceResponse> namespace(@RequestParam String hostName,
+                                                     @RequestParam String namespace,
+                                                     @RequestParam String st,
+                                                     @RequestParam String et) throws IOException {
+        return ok(countService.getNamespaceCounts(hostName, st, et, namespace));
     }
 
     /** Workloads page cards, type tabs, status and per-namespace counts. */
-    @PostMapping("/workloads")
-    public ResponseEntity<ServiceResponse> workloads(@RequestBody CountRequest r) throws IOException {
-        return ok(countService.getWorkloadsCounts(r.getHostName(), r.getSt(), r.getEt(), r.getNamespaces()));
+    @GetMapping("/workloads")
+    public ResponseEntity<ServiceResponse> workloads(@RequestParam String hostName,
+                                                     @RequestParam String st,
+                                                     @RequestParam String et) throws IOException {
+        return ok(countService.getWorkloadsCounts(hostName, st, et));
     }
 
-    /** Workload details KPI cards (namespaces = [namespace], kind, name). */
-    @PostMapping("/workload")
-    public ResponseEntity<ServiceResponse> workload(@RequestBody CountRequest r) throws IOException {
-        if (r.getKind() == null || r.getName() == null) {
-            return error("kind and name are required");
-        }
-        return ok(countService.getWorkloadCounts(r.getHostName(), r.getSt(), r.getEt(),
-                r.getNamespaces(), r.getKind(), r.getName()));
+    /** Workload details KPI cards. type = Deployment | DaemonSet | StatefulSet | ReplicaSet | Job | CronJob. */
+    @GetMapping("/workload")
+    public ResponseEntity<ServiceResponse> workload(@RequestParam String hostName,
+                                                    @RequestParam String namespace,
+                                                    @RequestParam String type,
+                                                    @RequestParam String workload,
+                                                    @RequestParam String st,
+                                                    @RequestParam String et) throws IOException {
+        return ok(countService.getWorkloadCounts(hostName, st, et, namespace, type, workload));
     }
 
-    /** Pod details summary (namespaces = [namespace], pods = [pod]). */
-    @PostMapping("/pod")
-    public ResponseEntity<ServiceResponse> pod(@RequestBody CountRequest r) throws IOException {
-        if (r.getPods() == null || r.getPods().isEmpty()) {
-            return error("pods is required");
-        }
-        return ok(countService.getPodCounts(r.getHostName(), r.getSt(), r.getEt(), r.getNamespaces(), r.getPods()));
+    /** Pod details summary. namespace is optional: links from node / workload details only pass the pod. */
+    @GetMapping("/pod")
+    public ResponseEntity<ServiceResponse> pod(@RequestParam String hostName,
+                                               @RequestParam String pod,
+                                               @RequestParam(required = false) String namespace,
+                                               @RequestParam String st,
+                                               @RequestParam String et) throws IOException {
+        return ok(countService.getPodCounts(hostName, st, et, namespace, pod));
     }
 
     private ResponseEntity<ServiceResponse> ok(Object data) {
@@ -81,23 +104,5 @@ public class K8sCountController {
         response.setServiceStatus(ServiceResponse.STATUS_SUCCESS);
         response.setServiceResponse(data);
         return ResponseEntity.ok(response);
-    }
-
-    private ResponseEntity<ServiceResponse> error(String message) {
-        ServiceResponse response = new ServiceResponse();
-        response.setServiceStatus(ServiceResponse.STATUS_FAIL);
-        response.setServiceResponse(message);
-        return ResponseEntity.badRequest().body(response);
-    }
-
-    @Data
-    public static class CountRequest {
-        private String hostName;          // node name (same as host name for now)
-        private String st;
-        private String et;
-        private List<String> namespaces;
-        private List<String> pods;
-        private String kind;              // workload only: Deployment, DaemonSet, StatefulSet, ReplicaSet, Job, CronJob
-        private String name;              // workload only
     }
 }

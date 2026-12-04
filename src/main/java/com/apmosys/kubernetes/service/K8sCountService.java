@@ -119,7 +119,7 @@ public class K8sCountService {
         return out;
     }
 
-    /** Node details KPI cards. "node" is the node name. */
+    /** Node details KPI cards. On a single-node cluster node == hostName. */
     public Map<String, Object> getNodeCounts(String node, String st, String et) throws IOException {
         Map<String, Object> row = nodeTableService.getNodes(node, st, et).stream()
                 .filter(n -> node.equals(n.get("name"))).findFirst().orElse(Map.of());
@@ -161,10 +161,9 @@ public class K8sCountService {
     /* ================================================================ namespaces */
 
     /** Namespaces page stat tiles. */
-    public Map<String, Object> getNamespacesCounts(String node, String st, String et,
-                                                   List<String> namespaces) throws IOException {
-        List<Map<String, Object>> rows = namespaceTableService.getNamespaces(node, st, et, namespaces);
-        List<Map<String, Object>> pods = podTableService.getPods(node, st, et, namespaces, null);
+    public Map<String, Object> getNamespacesCounts(String node, String st, String et) throws IOException {
+        List<Map<String, Object>> rows = namespaceTableService.getNamespaces(node, st, et, null);
+        List<Map<String, Object>> pods = podTableService.getPods(node, st, et, null, null);
         List<Map<String, Object>> nodes = nodeTableService.nodeStates(node, st, et);
 
         int total = rows.size();
@@ -195,9 +194,10 @@ public class K8sCountService {
         return out;
     }
 
-    /** Namespace details stat cards. Pass one namespace in "namespaces". */
+    /** Namespace details stat cards. */
     public Map<String, Object> getNamespaceCounts(String node, String st, String et,
-                                                  List<String> namespaces) throws IOException {
+                                                  String namespace) throws IOException {
+        List<String> namespaces = one(namespace);
         List<Map<String, Object>> pods = podTableService.getPods(node, st, et, namespaces, null);
         List<Map<String, Object>> workloads = workloadStateService.getWorkloads(node, st, et, namespaces);
         List<Map<String, Object>> services = serviceTableService.getServices(node, st, et, namespaces);
@@ -233,10 +233,9 @@ public class K8sCountService {
     /* ================================================================ workloads */
 
     /** Workloads page: stat cards, type tabs, status bars, workloads per namespace. */
-    public Map<String, Object> getWorkloadsCounts(String node, String st, String et,
-                                                  List<String> namespaces) throws IOException {
-        List<Map<String, Object>> workloads = workloadStateService.getWorkloads(node, st, et, namespaces);
-        List<Map<String, Object>> pods = podTableService.getPods(node, st, et, namespaces, null);
+    public Map<String, Object> getWorkloadsCounts(String node, String st, String et) throws IOException {
+        List<Map<String, Object>> workloads = workloadStateService.getWorkloads(node, st, et, null);
+        List<Map<String, Object>> pods = podTableService.getPods(node, st, et, null, null);
 
         int total = workloads.size();
         Map<String, Long> byStatus = countBy(workloads, "status",
@@ -263,9 +262,10 @@ public class K8sCountService {
         return out;
     }
 
-    /** Workload details KPI cards. namespaces = [namespace], kind = Deployment | DaemonSet | ..., name = workload name. */
+    /** Workload details KPI cards. kind = Deployment | DaemonSet | StatefulSet | ReplicaSet | Job | CronJob. */
     public Map<String, Object> getWorkloadCounts(String node, String st, String et,
-                                                 List<String> namespaces, String kind, String name) throws IOException {
+                                                 String namespace, String kind, String name) throws IOException {
+        List<String> namespaces = one(namespace);
         Map<String, Object> workload = workloadStateService.getWorkloads(node, st, et, namespaces).stream()
                 .filter(w -> kind.equalsIgnoreCase(String.valueOf(w.get("kind"))) && name.equals(w.get("name")))
                 .findFirst().orElse(null);
@@ -298,10 +298,12 @@ public class K8sCountService {
 
     /* ================================================================ pod */
 
-    /** Pod details summary. namespaces = [namespace], pods = [pod name]. */
+    /** Pod details summary. namespace is optional (pod names are unique per namespace only). */
     public Map<String, Object> getPodCounts(String node, String st, String et,
-                                            List<String> namespaces, List<String> pods) throws IOException {
-        Map<String, Object> pod = podTableService.getPods(node, st, et, namespaces, pods).stream()
+                                            String namespace, String pod) throws IOException {
+        List<String> namespaces = one(namespace);
+        List<String> pods = one(pod);
+        Map<String, Object> podRow = podTableService.getPods(node, st, et, namespaces, pods).stream()
                 .findFirst().orElse(Map.of());
         List<Map<String, Object>> containers = containerTableService.getContainers(node, st, et, namespaces, pods)
                 .stream().filter(c -> !"init".equals(c.get("type"))).toList();
@@ -311,7 +313,7 @@ public class K8sCountService {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("containersReady", ready);
         out.put("containersTotal", containers.size());
-        out.put("status", pod.get("status"));
+        out.put("status", podRow.get("status"));
         out.put("statusDetail", containers.isEmpty() ? null : ready == containers.size() ? "Ready" : "Not ready");
         out.put("restartsTotal", restarts == null ? 0 : restarts.longValue());
         out.put("restartsInWindow", restartsInWindow(node, st, et, namespaces, pods));
@@ -343,6 +345,11 @@ public class K8sCountService {
     }
 
     /* ================================================================ helpers */
+
+    /** TableHelper filters take lists; the pages always pass one value (or none). */
+    private static List<String> one(String value) {
+        return value == null || value.isBlank() ? null : List.of(value);
+    }
 
     /** totalPods, podsRunning, podsPending, podsFailed, podsSucceeded, podsUnknown */
     private static Map<String, Object> podPhaseCounts(List<Map<String, Object>> pods) {
